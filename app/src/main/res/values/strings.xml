@@ -1,4 +1,93 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Walldroid</string>
+
+    <!-- Empty state -->
+    <string name="empty_state_title">Enquadre em escala real</string>
+    <string name="empty_state_subtitle">Veja exatamente onde ficam a barra de status, a dock e o relógio antes de aplicar.</string>
+    <string name="action_choose_image">Escolher imagem</string>
+
+    <!-- Top floating HUD -->
+    <string name="tab_home">Tela inicial</string>
+    <string name="tab_lock">Bloqueio</string>
+    <string name="cd_unlink_screens">Telas vinculadas. Toque para desvincular</string>
+    <string name="cd_link_screens">Telas independentes. Toque para vincular</string>
+    <string name="cd_overlay_simulated">Prévia simulada ativa. Toque para alternar</string>
+    <string name="cd_overlay_screenshot">Prévia por print ativa. Toque para alternar</string>
+    <string name="cd_overlay_hidden">Prévia oculta. Toque para alternar</string>
+
+    <!-- Linked Lockscreen safe-area hint -->
+    <string name="hint_linked_lock_safe_area">Modo vinculado usa a área útil da Home — toque em Desvincular para enquadrar a tela de bloqueio.</string>
+    <string name="action_unlink">Desvincular</string>
+
+    <!-- Bottom floating HUD -->
+    <string name="action_photo">Foto</string>
+    <string name="action_framing">Enquadrar</string>
+    <string name="action_background">Fundo</string>
+    <string name="action_calibrate">Calibrar</string>
+    <string name="action_apply">Aplicar</string>
+
+    <!-- Framing modes -->
+    <string name="framing_fill_screen">Tela cheia</string>
+    <string name="framing_fit_screen">Encaixar tela</string>
+    <string name="framing_fit_safe_area">Área útil</string>
+
+    <!-- Calibration sheet -->
+    <string name="sheet_calibration_title">Calibrar aparelho</string>
+    <string name="calibration_device_summary" tools:ignore="PluralsCandidate">%1$d × %2$d px • %3$d dpi • Status %4$d dp • Nav %5$d dp</string>
+    <string name="calibration_tab_lock">Tela de bloqueio</string>
+    <string name="calibration_dock_height">Altura da dock</string>
+    <string name="calibration_dock_bottom_margin">Margem inferior da dock</string>
+    <string name="calibration_lock_clock_top">Distância do topo ao relógio</string>
+    <string name="calibration_lock_clock_height">Altura do relógio</string>
+    <string name="calibration_lock_bottom_inset">Margem inferior dos atalhos</string>
+    <string name="calibration_dp_value">%1$d dp</string>
+    <string name="calibration_percent_value">%1$d%%</string>
+    <string name="calibration_screenshot_section">Print de referência</string>
+    <string name="calibration_import_screenshot">Importar print</string>
+    <string name="calibration_replace_screenshot">Trocar print</string>
+    <string name="calibration_remove_screenshot">Remover</string>
+    <string name="calibration_overlay_opacity">Opacidade do print</string>
+    <string name="calibration_reset_defaults">Restaurar padrões</string>
+
+    <!-- Background sheet -->
+    <string name="sheet_background_title">Fundo</string>
+    <string name="background_mode_blur">Desfoque</string>
+    <string name="background_mode_solid">Cor sólida</string>
+    <string name="background_blur_intensity">Intensidade do desfoque</string>
+    <string name="background_fill_mode_hint">O fundo aparece nos modos Encaixar tela e Área útil.</string>
+    <string name="background_color_auto">Auto</string>
+    <string name="cd_color_auto">Cor predominante automática</string>
+    <string name="cd_color_black">Preto</string>
+    <string name="cd_color_zinc_900">Cinza carvão</string>
+    <string name="cd_color_zinc_800">Cinza grafite</string>
+    <string name="cd_color_white">Branco</string>
+    <string name="cd_color_slate_900">Azul noturno</string>
+    <string name="cd_color_slate_800">Azul ardósia</string>
+
+    <!-- Apply sheet -->
+    <string name="sheet_apply_title">Aplicar ou salvar</string>
+    <string name="apply_home">Aplicar na Tela Inicial</string>
+    <string name="apply_home_subtitle">Define o papel de parede da tela inicial</string>
+    <string name="apply_lock">Aplicar na Tela de Bloqueio</string>
+    <string name="apply_lock_subtitle">Define o papel de parede da tela de bloqueio</string>
+    <string name="apply_both">Aplicar em Ambas</string>
+    <string name="apply_both_subtitle_linked">Aplica o mesmo papel de parede nas duas telas</string>
+    <string name="apply_both_subtitle_unlinked">Aplica o enquadramento independente de cada tela</string>
+    <string name="apply_save_gallery">Salvar na Galeria</string>
+    <string name="apply_save_gallery_subtitle_home">Exporta a Tela inicial em PNG</string>
+    <string name="apply_save_gallery_subtitle_lock">Exporta a Tela de bloqueio em PNG</string>
+    <string name="apply_busy_status">Processando imagem…</string>
+
+    <!-- Snackbar messages -->
+    <string name="msg_image_load_error">Não foi possível abrir a imagem.</string>
+    <string name="msg_missing_image">Escolha uma imagem primeiro.</string>
+    <string name="msg_missing_image_other_screen">Escolha uma imagem para a outra tela antes de aplicar em ambas.</string>
+    <string name="msg_wallpaper_applied_home">Papel de parede aplicado na Tela inicial.</string>
+    <string name="msg_wallpaper_applied_lock">Papel de parede aplicado na Tela de bloqueio.</string>
+    <string name="msg_wallpaper_applied_both">Papel de parede aplicado em ambas as telas.</string>
+    <string name="msg_wallpaper_apply_error">Não foi possível aplicar o papel de parede.</string>
+    <string name="msg_saved_to_gallery">Imagem salva na galeria.</string>
+    <string name="msg_save_error">Não foi possível salvar a imagem.</string>
+    <string name="msg_overlay_import_error">Não foi possível importar o print.</string>
 </resources>
