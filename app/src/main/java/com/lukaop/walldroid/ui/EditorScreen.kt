@@ -81,6 +81,7 @@ import com.lukaop.walldroid.editor.UiMessage
 import com.lukaop.walldroid.geometry.CalibrationConfig
 import com.lukaop.walldroid.geometry.FramingMode
 import com.lukaop.walldroid.geometry.ScreenTarget
+import com.lukaop.walldroid.geometry.WallpaperGeometry
 import com.lukaop.walldroid.imaging.ApplyScope
 import com.lukaop.walldroid.imaging.BackgroundStyle
 import com.lukaop.walldroid.ui.canvas.PreviewOverlay
@@ -121,6 +122,7 @@ fun EditorScreen(
     modifier: Modifier = Modifier,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
+    val calibrationSnackbarHostState = remember { SnackbarHostState() }
     val snackbarScope = rememberCoroutineScope()
 
     var isHudVisible by remember { mutableStateOf(true) }
@@ -144,10 +146,11 @@ fun EditorScreen(
 
     val activeMessage = uiState.snackbarMessage ?: externalSnackbarMessage
     val localizedActiveMessage = activeMessage?.let { stringResource(it.toStringRes()) }
-    LaunchedEffect(activeMessage) {
+    LaunchedEffect(uiState.snackbarMessage, externalSnackbarMessage) {
         val message = activeMessage ?: return@LaunchedEffect
         val localizedText = localizedActiveMessage ?: return@LaunchedEffect
         val isViewModelMessage = uiState.snackbarMessage == message
+        val showInCalibrationSheet = activeSheet == ActiveSheet.CALIBRATION
 
         if (activeSheet == ActiveSheet.APPLY && awaitingApplyResult) {
             activeSheet = ActiveSheet.NONE
@@ -160,9 +163,14 @@ fun EditorScreen(
             onConsumeExternalSnackbar()
         }
 
+        val targetHostState = if (showInCalibrationSheet) {
+            calibrationSnackbarHostState
+        } else {
+            snackbarHostState
+        }
         snackbarScope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(
+            targetHostState.currentSnackbarData?.dismiss()
+            targetHostState.showSnackbar(
                 message = localizedText,
                 duration = SnackbarDuration.Short,
             )
@@ -175,7 +183,8 @@ fun EditorScreen(
         label = "hudAlpha",
     )
 
-    val showHud = isHudVisible && activeSheet != ActiveSheet.CALIBRATION
+    val isCalibrating = activeSheet == ActiveSheet.CALIBRATION
+    val showHud = isHudVisible && !isCalibrating
 
     Box(modifier = modifier.fillMaxSize()) {
         // Layer 1: 1:1 interactive wallpaper canvas
@@ -204,7 +213,7 @@ fun EditorScreen(
 
         // Layer 2: Non-exported preview overlay (status bar, cutouts, dock/clock, screenshot)
         val effectiveOverlayMode = if (
-            activeSheet == ActiveSheet.CALIBRATION && uiState.overlayMode == OverlayMode.HIDDEN
+            isCalibrating && uiState.overlayMode == OverlayMode.HIDDEN
         ) {
             if (uiState.activeScreenshotBitmap != null) {
                 OverlayMode.SCREENSHOT
@@ -214,17 +223,26 @@ fun EditorScreen(
         } else {
             uiState.overlayMode
         }
+        val overlaySafeArea = if (isCalibrating) {
+            WallpaperGeometry.computeSafeArea(
+                metrics = uiState.metrics,
+                calibration = uiState.calibration.config,
+                target = uiState.activeTab,
+            )
+        } else {
+            uiState.effectiveSafeArea
+        }
         PreviewOverlay(
             metrics = uiState.metrics,
             calibration = uiState.calibration.config,
             activeTab = uiState.activeTab,
             overlayMode = effectiveOverlayMode,
             framingMode = displayedSlot.mode,
-            safeArea = uiState.effectiveSafeArea,
+            safeArea = overlaySafeArea,
             screenshotBitmap = uiState.activeScreenshotBitmap,
             screenshotOpacity = uiState.activeScreenshotOpacity,
             isGesturing = isGesturing,
-            isCalibrating = activeSheet == ActiveSheet.CALIBRATION,
+            isCalibrating = isCalibrating,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -401,7 +419,11 @@ fun EditorScreen(
                 onRemoveScreenshot = onRemoveOverlayScreenshot,
                 onSetOverlayOpacity = onSetOverlayOpacity,
                 onReset = onResetCalibration,
-                onDismiss = { activeSheet = ActiveSheet.NONE },
+                onDismiss = {
+                    calibrationSnackbarHostState.currentSnackbarData?.dismiss()
+                    activeSheet = ActiveSheet.NONE
+                },
+                snackbarHostState = calibrationSnackbarHostState,
             )
         }
 

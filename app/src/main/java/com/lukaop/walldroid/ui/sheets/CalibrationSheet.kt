@@ -2,6 +2,7 @@ package com.lukaop.walldroid.ui.sheets
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,11 +31,15 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -67,6 +72,7 @@ fun CalibrationSheet(
     onSetOverlayOpacity: (ScreenTarget, Float) -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val safeDensity = if (metrics.density.isFinite()) metrics.density.coerceAtLeast(0.5f) else 1f
@@ -81,114 +87,131 @@ fun CalibrationSheet(
         contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.sheet_calibration_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                TextButton(
-                    onClick = onReset,
-                    enabled = !isBusy,
-                    contentPadding = ButtonDefaults.TextButtonContentPadding,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.RestartAlt,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = stringResource(R.string.calibration_reset_defaults))
-                }
-            }
-
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = stringResource(
-                        R.string.calibration_device_summary,
-                        metrics.widthPx,
-                        metrics.heightPx,
-                        metrics.densityDpi,
-                        statusDp,
-                        navDp,
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                )
-            }
-
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    selected = activeTab == ScreenTarget.HOME,
-                    onClick = { onSelectTab(ScreenTarget.HOME) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = stringResource(R.string.tab_home),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = stringResource(R.string.sheet_calibration_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
                     )
+                    TextButton(
+                        onClick = onReset,
+                        enabled = !isBusy,
+                        contentPadding = ButtonDefaults.TextButtonContentPadding,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.RestartAlt,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(text = stringResource(R.string.calibration_reset_defaults))
+                    }
                 }
-                SegmentedButton(
-                    selected = activeTab == ScreenTarget.LOCK,
-                    onClick = { onSelectTab(ScreenTarget.LOCK) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = stringResource(R.string.calibration_tab_lock),
-                        maxLines = 1,
+                        text = stringResource(
+                            R.string.calibration_device_summary,
+                            metrics.widthPx,
+                            metrics.heightPx,
+                            metrics.densityDpi,
+                            statusDp,
+                            navDp,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     )
+                }
+
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    SegmentedButton(
+                        selected = activeTab == ScreenTarget.HOME,
+                        onClick = { onSelectTab(ScreenTarget.HOME) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.tab_home),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    SegmentedButton(
+                        selected = activeTab == ScreenTarget.LOCK,
+                        onClick = { onSelectTab(ScreenTarget.LOCK) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.calibration_tab_lock),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                when (activeTab) {
+                    ScreenTarget.HOME -> {
+                        HomeCalibrationSection(
+                            calibration = calibration,
+                            isBusy = isBusy,
+                            onUpdateCalibration = onUpdateCalibration,
+                            onImportScreenshot = { onImportScreenshot(ScreenTarget.HOME) },
+                            onRemoveScreenshot = { onRemoveScreenshot(ScreenTarget.HOME) },
+                            onSetOverlayOpacity = { opacity ->
+                                onSetOverlayOpacity(ScreenTarget.HOME, opacity)
+                            },
+                        )
+                    }
+
+                    ScreenTarget.LOCK -> {
+                        LockCalibrationSection(
+                            calibration = calibration,
+                            isBusy = isBusy,
+                            onUpdateCalibration = onUpdateCalibration,
+                            onImportScreenshot = { onImportScreenshot(ScreenTarget.LOCK) },
+                            onRemoveScreenshot = { onRemoveScreenshot(ScreenTarget.LOCK) },
+                            onSetOverlayOpacity = { opacity ->
+                                onSetOverlayOpacity(ScreenTarget.LOCK, opacity)
+                            },
+                        )
+                    }
                 }
             }
 
-            when (activeTab) {
-                ScreenTarget.HOME -> {
-                    HomeCalibrationSection(
-                        calibration = calibration,
-                        isBusy = isBusy,
-                        onUpdateCalibration = onUpdateCalibration,
-                        onImportScreenshot = { onImportScreenshot(ScreenTarget.HOME) },
-                        onRemoveScreenshot = { onRemoveScreenshot(ScreenTarget.HOME) },
-                        onSetOverlayOpacity = { opacity ->
-                            onSetOverlayOpacity(ScreenTarget.HOME, opacity)
-                        },
-                    )
-                }
-
-                ScreenTarget.LOCK -> {
-                    LockCalibrationSection(
-                        calibration = calibration,
-                        isBusy = isBusy,
-                        onUpdateCalibration = onUpdateCalibration,
-                        onImportScreenshot = { onImportScreenshot(ScreenTarget.LOCK) },
-                        onRemoveScreenshot = { onRemoveScreenshot(ScreenTarget.LOCK) },
-                        onSetOverlayOpacity = { opacity ->
-                            onSetOverlayOpacity(ScreenTarget.LOCK, opacity)
-                        },
-                    )
-                }
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                    shape = RoundedCornerShape(14.dp),
+                )
             }
         }
     }
