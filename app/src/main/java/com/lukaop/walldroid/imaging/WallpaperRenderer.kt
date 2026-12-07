@@ -11,6 +11,8 @@ import com.lukaop.walldroid.geometry.RectBounds
 import com.lukaop.walldroid.geometry.SizeF
 import com.lukaop.walldroid.geometry.TransformState
 import com.lukaop.walldroid.geometry.WallpaperGeometry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.max
 
 private const val FALLBACK_BLUR_BASE_MAX_EDGE = 200
@@ -30,11 +32,11 @@ class WallpaperRenderer(
     private val codec: ImageCodec,
 ) {
 
-    suspend fun render(request: RenderRequest): Result<Bitmap> {
+    suspend fun render(request: RenderRequest): Result<Bitmap> = withContext(Dispatchers.Default) {
         val targetW = request.metrics.widthPx
         val targetH = request.metrics.heightPx
         if (targetW <= 0 || targetH <= 0) {
-            return Result.failure(
+            return@withContext Result.failure(
                 IllegalArgumentException("Invalid target dimensions: ${targetW}x${targetH}"),
             )
         }
@@ -48,14 +50,14 @@ class WallpaperRenderer(
         )
         val (reqWidth, reqHeight) = ExportNaming.computeDecodeTargetSize(drawRect, request.metrics)
         val sourceBitmap = codec.decodeForRender(request.uriString, reqWidth, reqHeight)
-            .getOrElse { return Result.failure(it) }
+            .getOrElse { return@withContext Result.failure(it) }
 
         var output: Bitmap? = null
         var tempBlurBase: Bitmap? = null
         var blurredBitmap: Bitmap? = null
         var succeeded = false
 
-        return try {
+        try {
             val canvasBitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
             output = canvasBitmap
             val canvas = Canvas(canvasBitmap)

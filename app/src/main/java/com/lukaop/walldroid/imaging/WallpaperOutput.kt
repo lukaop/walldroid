@@ -18,6 +18,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 enum class ApplyScope {
@@ -87,62 +89,68 @@ class AndroidWallpaperOutput(
     private val renderer: WallpaperRenderer,
 ) : WallpaperOutput {
 
-    override suspend fun applySingle(request: RenderRequest, scope: ApplyScope): Result<Unit> {
-        val bitmap = renderer.render(request).getOrElse { return Result.failure(it) }
-        return try {
-            val wallpaperManager = WallpaperManager.getInstance(context)
-            if (!wallpaperManager.isSetWallpaperAllowed) {
-                return Result.failure(SecurityException("Setting wallpaper is not allowed on this device"))
-            }
-            if (request.metrics.widthPx > 0 && request.metrics.heightPx > 0) {
-                wallpaperManager.suggestDesiredDimensions(
-                    request.metrics.widthPx,
-                    request.metrics.heightPx,
-                )
-            }
-            val flags = ExportNaming.wallpaperFlagsFor(scope)
-            val appliedId = wallpaperManager.setBitmap(bitmap, null, true, flags)
-            if (appliedId == 0) {
-                Result.failure(IOException("WallpaperManager failed to apply wallpaper"))
-            } else {
-                Result.success(Unit)
-            }
-        } catch (e: IOException) {
-            Result.failure(e)
-        } catch (e: SecurityException) {
-            Result.failure(e)
-        } catch (e: IllegalArgumentException) {
-            Result.failure(e)
-        } catch (e: OutOfMemoryError) {
-            Result.failure(e)
-        } finally {
-            if (!bitmap.isRecycled) {
-                bitmap.recycle()
+    override suspend fun applySingle(request: RenderRequest, scope: ApplyScope): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val bitmap = renderer.render(request).getOrElse { return@withContext Result.failure(it) }
+            try {
+                val wallpaperManager = WallpaperManager.getInstance(context)
+                if (!wallpaperManager.isSetWallpaperAllowed) {
+                    return@withContext Result.failure(
+                        SecurityException("Setting wallpaper is not allowed on this device"),
+                    )
+                }
+                if (request.metrics.widthPx > 0 && request.metrics.heightPx > 0) {
+                    // Best-effort hint: SET_WALLPAPER_HINTS is intentionally omitted from the manifest.
+                    runCatching {
+                        wallpaperManager.suggestDesiredDimensions(
+                            request.metrics.widthPx,
+                            request.metrics.heightPx,
+                        )
+                    }
+                }
+                val flags = ExportNaming.wallpaperFlagsFor(scope)
+                val appliedId = wallpaperManager.setBitmap(bitmap, null, true, flags)
+                if (appliedId == 0) {
+                    Result.failure(IOException("WallpaperManager failed to apply wallpaper"))
+                } else {
+                    Result.success(Unit)
+                }
+            } catch (e: IOException) {
+                Result.failure(e)
+            } catch (e: SecurityException) {
+                Result.failure(e)
+            } catch (e: IllegalArgumentException) {
+                Result.failure(e)
+            } catch (e: OutOfMemoryError) {
+                Result.failure(e)
+            } finally {
+                if (!bitmap.isRecycled) {
+                    bitmap.recycle()
+                }
             }
         }
-    }
 
     override suspend fun applySeparate(
         homeRequest: RenderRequest,
         lockRequest: RenderRequest,
-    ): Result<Unit> {
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         val homeResult = applySingle(homeRequest, ApplyScope.HOME)
         if (homeResult.isFailure) {
-            return homeResult
+            return@withContext homeResult
         }
-        return applySingle(lockRequest, ApplyScope.LOCK)
+        applySingle(lockRequest, ApplyScope.LOCK)
     }
 
     override suspend fun saveToMediaStore(
         request: RenderRequest,
         target: ScreenTarget,
-    ): Result<String> {
+    ): Result<String> = withContext(Dispatchers.IO) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            return Result.failure(
+            return@withContext Result.failure(
                 UnsupportedOperationException("Use writeToStream with CreateDocument on API 26-28"),
             )
         }
-        val bitmap = renderer.render(request).getOrElse { return Result.failure(it) }
+        val bitmap = renderer.render(request).getOrElse { return@withContext Result.failure(it) }
         val fileName = ExportNaming.buildExportFileName(target, System.currentTimeMillis())
         val resolver = context.contentResolver
         val values = ContentValues().apply {
@@ -153,9 +161,10 @@ class AndroidWallpaperOutput(
         }
 
         var insertedUri: Uri? = null
-        return try {
+        var published = false
+        try {
             val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                ?: return Result.failure(IOException("Failed to create MediaStore entry"))
+                ?: return@withContext Result.failure(IOException("Failed to create MediaStore entry"))
             insertedUri = uri
             val stream = resolver.openOutputStream(uri)
                 ?: throw IOException("Failed to open MediaStore output stream")
@@ -169,20 +178,24 @@ class AndroidWallpaperOutput(
                 put(MediaStore.Images.Media.IS_PENDING, 0)
             }
             resolver.update(uri, publishValues, null, null)
+            published = true
             Result.success(fileName)
         } catch (e: IOException) {
-            insertedUri?.let { runCatching { resolver.delete(it, null, null) } }
             Result.failure(e)
         } catch (e: SecurityException) {
-            insertedUri?.let { runCatching { resolver.delete(it, null, null) } }
             Result.failure(e)
         } catch (e: IllegalArgumentException) {
-            insertedUri?.let { runCatching { resolver.delete(it, null, null) } }
+            Result.failure(e)
+        } catch (e: IllegalStateException) {
             Result.failure(e)
         } catch (e: OutOfMemoryError) {
-            insertedUri?.let { runCatching { resolver.delete(it, null, null) } }
             Result.failure(e)
         } finally {
+            if (!published) {
+                insertedUri?.let { uri ->
+                    runCatching { resolver.delete(uri, null, null) }
+                }
+            }
             if (!bitmap.isRecycled) {
                 bitmap.recycle()
             }
@@ -192,30 +205,32 @@ class AndroidWallpaperOutput(
     override suspend fun writeToStream(
         request: RenderRequest,
         outputStream: OutputStream,
-    ): Result<Unit> = try {
-        outputStream.use { out ->
-            val bitmap = renderer.render(request).getOrElse { return@use Result.failure(it) }
-            try {
-                if (!bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, out)) {
-                    Result.failure(IOException("Failed to encode wallpaper PNG"))
-                } else {
-                    out.flush()
-                    Result.success(Unit)
-                }
-            } finally {
-                if (!bitmap.isRecycled) {
-                    bitmap.recycle()
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            outputStream.use { out ->
+                val bitmap = renderer.render(request).getOrElse { return@use Result.failure(it) }
+                try {
+                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, out)) {
+                        Result.failure(IOException("Failed to encode wallpaper PNG"))
+                    } else {
+                        out.flush()
+                        Result.success(Unit)
+                    }
+                } finally {
+                    if (!bitmap.isRecycled) {
+                        bitmap.recycle()
+                    }
                 }
             }
+        } catch (e: IOException) {
+            Result.failure(e)
+        } catch (e: SecurityException) {
+            Result.failure(e)
+        } catch (e: IllegalArgumentException) {
+            Result.failure(e)
+        } catch (e: OutOfMemoryError) {
+            Result.failure(e)
         }
-    } catch (e: IOException) {
-        Result.failure(e)
-    } catch (e: SecurityException) {
-        Result.failure(e)
-    } catch (e: IllegalArgumentException) {
-        Result.failure(e)
-    } catch (e: OutOfMemoryError) {
-        Result.failure(e)
     }
 
     private companion object {

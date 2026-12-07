@@ -12,6 +12,8 @@ import com.lukaop.walldroid.geometry.ScreenTarget
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -99,39 +101,41 @@ class AndroidImageCodec(
 ) : ImageCodec {
 
     override suspend fun decodePreview(uriString: String, maxEdgePx: Int): Result<DecodedPreview> =
-        runDecodeCatching {
-            val uri = parseValidUri(uriString)
-            val safeMaxEdge = maxEdgePx.coerceIn(1, ExportNaming.MAX_DECODE_EDGE_PX)
-            val decoded = decodeCappedBitmap(uri, safeMaxEdge)
-            val previewBitmap = decoded.bitmap
-            var blurBaseBitmap: Bitmap? = null
-            var succeeded = false
-            try {
-                blurBaseBitmap = createBlurBaseBitmap(previewBitmap)
-                val pixels = IntArray(blurBaseBitmap.width * blurBaseBitmap.height)
-                blurBaseBitmap.getPixels(
-                    pixels,
-                    0,
-                    blurBaseBitmap.width,
-                    0,
-                    0,
-                    blurBaseBitmap.width,
-                    blurBaseBitmap.height,
-                )
-                val dominantColor = PixelEffects.extractDominantColor(pixels)
-                succeeded = true
-                DecodedPreview(
-                    bitmap = previewBitmap,
-                    sourceWidth = decoded.sourceWidth,
-                    sourceHeight = decoded.sourceHeight,
-                    dominantColor = dominantColor,
-                    blurBaseBitmap = blurBaseBitmap,
-                )
-            } finally {
-                if (!succeeded) {
-                    blurBaseBitmap?.takeIf { !it.isRecycled && it !== previewBitmap }?.recycle()
-                    if (!previewBitmap.isRecycled) {
-                        previewBitmap.recycle()
+        withContext(Dispatchers.IO) {
+            runDecodeCatching {
+                val uri = parseValidUri(uriString)
+                val safeMaxEdge = maxEdgePx.coerceIn(1, ExportNaming.MAX_DECODE_EDGE_PX)
+                val decoded = decodeCappedBitmap(uri, safeMaxEdge)
+                val previewBitmap = decoded.bitmap
+                var blurBaseBitmap: Bitmap? = null
+                var succeeded = false
+                try {
+                    blurBaseBitmap = createBlurBaseBitmap(previewBitmap)
+                    val pixels = IntArray(blurBaseBitmap.width * blurBaseBitmap.height)
+                    blurBaseBitmap.getPixels(
+                        pixels,
+                        0,
+                        blurBaseBitmap.width,
+                        0,
+                        0,
+                        blurBaseBitmap.width,
+                        blurBaseBitmap.height,
+                    )
+                    val dominantColor = PixelEffects.extractDominantColor(pixels)
+                    succeeded = true
+                    DecodedPreview(
+                        bitmap = previewBitmap,
+                        sourceWidth = decoded.sourceWidth,
+                        sourceHeight = decoded.sourceHeight,
+                        dominantColor = dominantColor,
+                        blurBaseBitmap = blurBaseBitmap,
+                    )
+                } finally {
+                    if (!succeeded) {
+                        blurBaseBitmap?.takeIf { !it.isRecycled && it !== previewBitmap }?.recycle()
+                        if (!previewBitmap.isRecycled) {
+                            previewBitmap.recycle()
+                        }
                     }
                 }
             }
@@ -141,16 +145,18 @@ class AndroidImageCodec(
         uriString: String,
         reqWidth: Int,
         reqHeight: Int,
-    ): Result<Bitmap> = runDecodeCatching {
-        val uri = parseValidUri(uriString)
-        val safeReqW = reqWidth.coerceIn(1, ExportNaming.MAX_DECODE_EDGE_PX)
-        val safeReqH = reqHeight.coerceIn(1, ExportNaming.MAX_DECODE_EDGE_PX)
-        val metadata = readImageMetadata(uri)
-        decodeUprightBitmap(
-            uri = uri,
-            metadata = metadata,
-            targetSizeProvider = { _, _ -> safeReqW to safeReqH },
-        ).bitmap
+    ): Result<Bitmap> = withContext(Dispatchers.IO) {
+        runDecodeCatching {
+            val uri = parseValidUri(uriString)
+            val safeReqW = reqWidth.coerceIn(1, ExportNaming.MAX_DECODE_EDGE_PX)
+            val safeReqH = reqHeight.coerceIn(1, ExportNaming.MAX_DECODE_EDGE_PX)
+            val metadata = readImageMetadata(uri)
+            decodeUprightBitmap(
+                uri = uri,
+                metadata = metadata,
+                targetSizeProvider = { _, _ -> safeReqW to safeReqH },
+            ).bitmap
+        }
     }
 
     override fun createBlurredBitmap(blurBase: Bitmap, intensity: Float): Bitmap {
@@ -190,43 +196,45 @@ class AndroidImageCodec(
         target: ScreenTarget,
         uriString: String,
         maxEdgePx: Int,
-    ): Result<String> = runDecodeCatching {
-        val uri = parseValidUri(uriString)
-        val safeMaxEdge = maxEdgePx.coerceIn(1, ExportNaming.MAX_DECODE_EDGE_PX)
-        val bitmap = decodeCappedBitmap(uri, safeMaxEdge).bitmap
-        try {
-            val fileName = when (target) {
-                ScreenTarget.HOME -> OVERLAY_HOME_FILE
-                ScreenTarget.LOCK -> OVERLAY_LOCK_FILE
-            }
-            val destFile = File(context.filesDir, fileName)
-            val tempFile = File(context.filesDir, "$fileName.tmp")
-            var committed = false
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runDecodeCatching {
+            val uri = parseValidUri(uriString)
+            val safeMaxEdge = maxEdgePx.coerceIn(1, ExportNaming.MAX_DECODE_EDGE_PX)
+            val bitmap = decodeCappedBitmap(uri, safeMaxEdge).bitmap
             try {
-                FileOutputStream(tempFile).use { out ->
-                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, OVERLAY_JPEG_QUALITY, out)) {
-                        throw IOException("Failed to compress overlay screenshot")
-                    }
-                    out.flush()
+                val fileName = when (target) {
+                    ScreenTarget.HOME -> OVERLAY_HOME_FILE
+                    ScreenTarget.LOCK -> OVERLAY_LOCK_FILE
                 }
-                if (!tempFile.renameTo(destFile)) {
-                    if (destFile.exists()) {
-                        destFile.delete()
+                val destFile = File(context.filesDir, fileName)
+                val tempFile = File(context.filesDir, "$fileName.tmp")
+                var committed = false
+                try {
+                    FileOutputStream(tempFile).use { out ->
+                        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, OVERLAY_JPEG_QUALITY, out)) {
+                            throw IOException("Failed to compress overlay screenshot")
+                        }
+                        out.flush()
                     }
                     if (!tempFile.renameTo(destFile)) {
-                        throw IOException("Failed to move overlay screenshot into place")
+                        if (destFile.exists()) {
+                            destFile.delete()
+                        }
+                        if (!tempFile.renameTo(destFile)) {
+                            throw IOException("Failed to move overlay screenshot into place")
+                        }
+                    }
+                    committed = true
+                } finally {
+                    if (!committed) {
+                        tempFile.delete()
                     }
                 }
-                committed = true
+                destFile.absolutePath
             } finally {
-                if (!committed) {
-                    tempFile.delete()
+                if (!bitmap.isRecycled) {
+                    bitmap.recycle()
                 }
-            }
-            destFile.absolutePath
-        } finally {
-            if (!bitmap.isRecycled) {
-                bitmap.recycle()
             }
         }
     }

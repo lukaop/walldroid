@@ -1,11 +1,19 @@
 package com.lukaop.walldroid.imaging
 
 import android.app.WallpaperManager
+import android.graphics.Bitmap
 import androidx.exifinterface.media.ExifInterface
 import com.lukaop.walldroid.geometry.DeviceMetrics
+import com.lukaop.walldroid.geometry.FramingMode
 import com.lukaop.walldroid.geometry.RectBounds
 import com.lukaop.walldroid.geometry.ScreenTarget
+import com.lukaop.walldroid.geometry.SizeF
+import com.lukaop.walldroid.geometry.TransformState
+import java.io.IOException
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -96,5 +104,79 @@ class WallpaperOutputTest {
         assertEquals(2, computeSafeSampleSize(8000, 6000, 4096, 3072))
         assertEquals(4, computeSafeSampleSize(12000, 9000, 4096, 3072))
         assertEquals(1, computeSafeSampleSize(0, 0, 1080, 2400))
+    }
+
+    @Test
+    fun wallpaperRendererSwitchesOffCallerThreadAndGuardsInvalidMetrics() = runTest {
+        val callerThreadName = Thread.currentThread().name
+        var decodeThreadName: String? = null
+        var capturedReqSize: Pair<Int, Int>? = null
+        var decodeCalled = false
+
+        val fakeCodec = object : ImageCodec {
+            override suspend fun decodePreview(uriString: String, maxEdgePx: Int): Result<DecodedPreview> =
+                error("Unused in test")
+
+            override suspend fun decodeForRender(
+                uriString: String,
+                reqWidth: Int,
+                reqHeight: Int,
+            ): Result<Bitmap> {
+                decodeCalled = true
+                decodeThreadName = Thread.currentThread().name
+                capturedReqSize = reqWidth to reqHeight
+                return Result.failure(IOException("simulated decode failure"))
+            }
+
+            override fun createBlurredBitmap(blurBase: Bitmap, intensity: Float): Bitmap =
+                error("Unused in test")
+
+            override suspend fun saveOverlayScreenshot(
+                target: ScreenTarget,
+                uriString: String,
+                maxEdgePx: Int,
+            ): Result<String> = error("Unused in test")
+
+            override fun loadOverlayBitmap(filePath: String): Bitmap? = null
+
+            override fun deleteOverlayScreenshot(filePath: String) = Unit
+        }
+
+        val renderer = WallpaperRenderer(fakeCodec)
+        val invalidMetrics = DeviceMetrics(0, 2400, 420, 2.625f, 96, 63)
+        val invalidResult = renderer.render(
+            RenderRequest(
+                uriString = "content://test/1",
+                sourceSize = SizeF(2000f, 1000f),
+                metrics = invalidMetrics,
+                safeArea = RectBounds(0f, 96f, 0f, 2000f),
+                mode = FramingMode.FIT_SCREEN,
+                transform = TransformState(),
+                background = BackgroundStyle.Solid(0xFF000000.toInt()),
+                blurBase = null,
+            ),
+        )
+        assertTrue(invalidResult.isFailure)
+        assertTrue(invalidResult.exceptionOrNull() is IllegalArgumentException)
+        assertFalse(decodeCalled)
+
+        val validMetrics = DeviceMetrics(1080, 2400, 420, 2.625f, 96, 63)
+        val renderResult = renderer.render(
+            RenderRequest(
+                uriString = "content://test/2",
+                sourceSize = SizeF(2000f, 1000f),
+                metrics = validMetrics,
+                safeArea = RectBounds(0f, 96f, 1080f, 2000f),
+                mode = FramingMode.FIT_SCREEN,
+                transform = TransformState(),
+                background = BackgroundStyle.Solid(0xFF000000.toInt()),
+                blurBase = null,
+            ),
+        )
+        assertTrue(renderResult.isFailure)
+        assertTrue(renderResult.exceptionOrNull() is IOException)
+        assertTrue(decodeCalled)
+        assertNotEquals(callerThreadName, decodeThreadName)
+        assertEquals(1080 to 540, capturedReqSize)
     }
 }
