@@ -18,6 +18,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -180,6 +181,8 @@ class AndroidWallpaperOutput(
             resolver.update(uri, publishValues, null, null)
             published = true
             Result.success(fileName)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: IOException) {
             Result.failure(e)
         } catch (e: SecurityException) {
