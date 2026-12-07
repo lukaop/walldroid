@@ -1,5 +1,8 @@
 package com.lukaop.walldroid.ui.sheets
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -39,10 +43,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,6 +66,18 @@ import com.lukaop.walldroid.geometry.ScreenTarget
 import kotlin.math.roundToInt
 
 private val CALIBRATION_SCRIM_COLOR = Color.Black.copy(alpha = 0.25f)
+private const val SHEET_RESTING_ALPHA = 0.92f
+private const val SHEET_DRAGGING_ALPHA = 0.08f
+private const val NON_ACTIVE_ROW_DRAGGING_ALPHA = 0.10f
+
+private enum class CalibrationSliderId {
+    DOCK_HEIGHT,
+    DOCK_BOTTOM_MARGIN,
+    LOCK_CLOCK_TOP,
+    LOCK_CLOCK_HEIGHT,
+    LOCK_BOTTOM_INSET,
+    OVERLAY_OPACITY,
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,18 +95,54 @@ fun CalibrationSheet(
     onDismiss: () -> Unit,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val safeDensity = if (metrics.density.isFinite()) metrics.density.coerceAtLeast(0.5f) else 1f
     val statusDp = (metrics.statusBarPx / safeDensity).roundToInt()
     val navDp = (metrics.navBarPx / safeDensity).roundToInt()
 
+    var activeDraggingSlider by remember { mutableStateOf<CalibrationSliderId?>(null) }
+    val activeHasScreenshot = when (activeTab) {
+        ScreenTarget.HOME -> calibration.homeScreenshotPath != null
+        ScreenTarget.LOCK -> calibration.lockScreenshotPath != null
+    }
+    LaunchedEffect(activeTab, isBusy) {
+        activeDraggingSlider = null
+    }
+    LaunchedEffect(activeHasScreenshot) {
+        if (!activeHasScreenshot && activeDraggingSlider == CalibrationSliderId.OVERLAY_OPACITY) {
+            activeDraggingSlider = null
+        }
+    }
+
+    val isDraggingSlider = activeDraggingSlider != null
+    val containerAlpha by animateFloatAsState(
+        targetValue = if (isDraggingSlider) SHEET_DRAGGING_ALPHA else SHEET_RESTING_ALPHA,
+        animationSpec = tween(durationMillis = 150),
+        label = "calibrationContainerAlpha",
+    )
+    val scrimColor by animateColorAsState(
+        targetValue = if (isDraggingSlider) Color.Transparent else CALIBRATION_SCRIM_COLOR,
+        animationSpec = tween(durationMillis = 150),
+        label = "calibrationScrimColor",
+    )
+    val nonActiveAlpha by animateFloatAsState(
+        targetValue = if (isDraggingSlider) NON_ACTIVE_ROW_DRAGGING_ALPHA else 1f,
+        animationSpec = tween(durationMillis = 150),
+        label = "calibrationNonActiveAlpha",
+    )
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        scrimColor = CALIBRATION_SCRIM_COLOR,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.92f),
+        scrimColor = scrimColor,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = containerAlpha),
         contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                modifier = Modifier.graphicsLayer { alpha = nonActiveAlpha },
+            )
+        },
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             Column(
@@ -98,7 +155,9 @@ fun CalibrationSheet(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = nonActiveAlpha },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -126,7 +185,9 @@ fun CalibrationSheet(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = nonActiveAlpha },
                 ) {
                     Text(
                         text = stringResource(
@@ -145,7 +206,11 @@ fun CalibrationSheet(
                     )
                 }
 
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = nonActiveAlpha },
+                ) {
                     SegmentedButton(
                         selected = activeTab == ScreenTarget.HOME,
                         onClick = { onSelectTab(ScreenTarget.HOME) },
@@ -175,6 +240,10 @@ fun CalibrationSheet(
                         HomeCalibrationSection(
                             calibration = calibration,
                             isBusy = isBusy,
+                            activeDraggingSlider = activeDraggingSlider,
+                            nonActiveAlpha = nonActiveAlpha,
+                            onSliderDragStart = { activeDraggingSlider = it },
+                            onSliderDragFinish = { activeDraggingSlider = null },
                             onUpdateCalibration = onUpdateCalibration,
                             onImportScreenshot = { onImportScreenshot(ScreenTarget.HOME) },
                             onRemoveScreenshot = { onRemoveScreenshot(ScreenTarget.HOME) },
@@ -188,6 +257,10 @@ fun CalibrationSheet(
                         LockCalibrationSection(
                             calibration = calibration,
                             isBusy = isBusy,
+                            activeDraggingSlider = activeDraggingSlider,
+                            nonActiveAlpha = nonActiveAlpha,
+                            onSliderDragStart = { activeDraggingSlider = it },
+                            onSliderDragFinish = { activeDraggingSlider = null },
                             onUpdateCalibration = onUpdateCalibration,
                             onImportScreenshot = { onImportScreenshot(ScreenTarget.LOCK) },
                             onRemoveScreenshot = { onRemoveScreenshot(ScreenTarget.LOCK) },
@@ -217,10 +290,20 @@ fun CalibrationSheet(
     }
 }
 
+private fun rowAlphaForSlider(
+    sliderId: CalibrationSliderId,
+    activeDraggingSlider: CalibrationSliderId?,
+    nonActiveAlpha: Float,
+): Float = if (activeDraggingSlider == null || activeDraggingSlider == sliderId) 1f else nonActiveAlpha
+
 @Composable
 private fun HomeCalibrationSection(
     calibration: PersistedCalibration,
     isBusy: Boolean,
+    activeDraggingSlider: CalibrationSliderId?,
+    nonActiveAlpha: Float,
+    onSliderDragStart: (CalibrationSliderId) -> Unit,
+    onSliderDragFinish: () -> Unit,
     onUpdateCalibration: ((CalibrationConfig) -> CalibrationConfig) -> Unit,
     onImportScreenshot: () -> Unit,
     onRemoveScreenshot: () -> Unit,
@@ -232,6 +315,13 @@ private fun HomeCalibrationSection(
             label = stringResource(R.string.calibration_dock_height),
             valueDp = config.dockHeightDp,
             valueRange = 40f..180f,
+            rowAlpha = rowAlphaForSlider(
+                sliderId = CalibrationSliderId.DOCK_HEIGHT,
+                activeDraggingSlider = activeDraggingSlider,
+                nonActiveAlpha = nonActiveAlpha,
+            ),
+            onDragStart = { onSliderDragStart(CalibrationSliderId.DOCK_HEIGHT) },
+            onDragFinish = onSliderDragFinish,
             onValueChange = { newValue ->
                 if (newValue != config.dockHeightDp) {
                     onUpdateCalibration { current -> current.copy(dockHeightDp = newValue) }
@@ -242,6 +332,13 @@ private fun HomeCalibrationSection(
             label = stringResource(R.string.calibration_dock_bottom_margin),
             valueDp = config.dockBottomMarginDp,
             valueRange = 0f..140f,
+            rowAlpha = rowAlphaForSlider(
+                sliderId = CalibrationSliderId.DOCK_BOTTOM_MARGIN,
+                activeDraggingSlider = activeDraggingSlider,
+                nonActiveAlpha = nonActiveAlpha,
+            ),
+            onDragStart = { onSliderDragStart(CalibrationSliderId.DOCK_BOTTOM_MARGIN) },
+            onDragFinish = onSliderDragFinish,
             onValueChange = { newValue ->
                 if (newValue != config.dockBottomMarginDp) {
                     onUpdateCalibration { current -> current.copy(dockBottomMarginDp = newValue) }
@@ -250,7 +347,9 @@ private fun HomeCalibrationSection(
         )
 
         HorizontalDivider(
-            modifier = Modifier.padding(vertical = 4.dp),
+            modifier = Modifier
+                .padding(vertical = 4.dp)
+                .graphicsLayer { alpha = nonActiveAlpha },
             color = MaterialTheme.colorScheme.outlineVariant,
         )
 
@@ -258,6 +357,14 @@ private fun HomeCalibrationSection(
             hasScreenshot = calibration.homeScreenshotPath != null,
             opacity = calibration.homeOverlayOpacity,
             isBusy = isBusy,
+            nonActiveAlpha = nonActiveAlpha,
+            opacityRowAlpha = rowAlphaForSlider(
+                sliderId = CalibrationSliderId.OVERLAY_OPACITY,
+                activeDraggingSlider = activeDraggingSlider,
+                nonActiveAlpha = nonActiveAlpha,
+            ),
+            onOpacityDragStart = { onSliderDragStart(CalibrationSliderId.OVERLAY_OPACITY) },
+            onOpacityDragFinish = onSliderDragFinish,
             onImportScreenshot = onImportScreenshot,
             onRemoveScreenshot = onRemoveScreenshot,
             onSetOverlayOpacity = onSetOverlayOpacity,
@@ -269,6 +376,10 @@ private fun HomeCalibrationSection(
 private fun LockCalibrationSection(
     calibration: PersistedCalibration,
     isBusy: Boolean,
+    activeDraggingSlider: CalibrationSliderId?,
+    nonActiveAlpha: Float,
+    onSliderDragStart: (CalibrationSliderId) -> Unit,
+    onSliderDragFinish: () -> Unit,
     onUpdateCalibration: ((CalibrationConfig) -> CalibrationConfig) -> Unit,
     onImportScreenshot: () -> Unit,
     onRemoveScreenshot: () -> Unit,
@@ -280,6 +391,13 @@ private fun LockCalibrationSection(
             label = stringResource(R.string.calibration_lock_clock_top),
             valueDp = config.lockClockTopDp,
             valueRange = 24f..260f,
+            rowAlpha = rowAlphaForSlider(
+                sliderId = CalibrationSliderId.LOCK_CLOCK_TOP,
+                activeDraggingSlider = activeDraggingSlider,
+                nonActiveAlpha = nonActiveAlpha,
+            ),
+            onDragStart = { onSliderDragStart(CalibrationSliderId.LOCK_CLOCK_TOP) },
+            onDragFinish = onSliderDragFinish,
             onValueChange = { newValue ->
                 if (newValue != config.lockClockTopDp) {
                     onUpdateCalibration { current -> current.copy(lockClockTopDp = newValue) }
@@ -290,6 +408,13 @@ private fun LockCalibrationSection(
             label = stringResource(R.string.calibration_lock_clock_height),
             valueDp = config.lockClockHeightDp,
             valueRange = 60f..240f,
+            rowAlpha = rowAlphaForSlider(
+                sliderId = CalibrationSliderId.LOCK_CLOCK_HEIGHT,
+                activeDraggingSlider = activeDraggingSlider,
+                nonActiveAlpha = nonActiveAlpha,
+            ),
+            onDragStart = { onSliderDragStart(CalibrationSliderId.LOCK_CLOCK_HEIGHT) },
+            onDragFinish = onSliderDragFinish,
             onValueChange = { newValue ->
                 if (newValue != config.lockClockHeightDp) {
                     onUpdateCalibration { current -> current.copy(lockClockHeightDp = newValue) }
@@ -300,6 +425,13 @@ private fun LockCalibrationSection(
             label = stringResource(R.string.calibration_lock_bottom_inset),
             valueDp = config.lockBottomInsetDp,
             valueRange = 24f..180f,
+            rowAlpha = rowAlphaForSlider(
+                sliderId = CalibrationSliderId.LOCK_BOTTOM_INSET,
+                activeDraggingSlider = activeDraggingSlider,
+                nonActiveAlpha = nonActiveAlpha,
+            ),
+            onDragStart = { onSliderDragStart(CalibrationSliderId.LOCK_BOTTOM_INSET) },
+            onDragFinish = onSliderDragFinish,
             onValueChange = { newValue ->
                 if (newValue != config.lockBottomInsetDp) {
                     onUpdateCalibration { current -> current.copy(lockBottomInsetDp = newValue) }
@@ -308,7 +440,9 @@ private fun LockCalibrationSection(
         )
 
         HorizontalDivider(
-            modifier = Modifier.padding(vertical = 4.dp),
+            modifier = Modifier
+                .padding(vertical = 4.dp)
+                .graphicsLayer { alpha = nonActiveAlpha },
             color = MaterialTheme.colorScheme.outlineVariant,
         )
 
@@ -316,6 +450,14 @@ private fun LockCalibrationSection(
             hasScreenshot = calibration.lockScreenshotPath != null,
             opacity = calibration.lockOverlayOpacity,
             isBusy = isBusy,
+            nonActiveAlpha = nonActiveAlpha,
+            opacityRowAlpha = rowAlphaForSlider(
+                sliderId = CalibrationSliderId.OVERLAY_OPACITY,
+                activeDraggingSlider = activeDraggingSlider,
+                nonActiveAlpha = nonActiveAlpha,
+            ),
+            onOpacityDragStart = { onSliderDragStart(CalibrationSliderId.OVERLAY_OPACITY) },
+            onOpacityDragFinish = onSliderDragFinish,
             onImportScreenshot = onImportScreenshot,
             onRemoveScreenshot = onRemoveScreenshot,
             onSetOverlayOpacity = onSetOverlayOpacity,
@@ -328,6 +470,9 @@ private fun DpCalibrationSlider(
     label: String,
     valueDp: Float,
     valueRange: ClosedFloatingPointRange<Float>,
+    rowAlpha: Float,
+    onDragStart: () -> Unit,
+    onDragFinish: () -> Unit,
     onValueChange: (Float) -> Unit,
 ) {
     val clamped = if (valueDp.isFinite()) {
@@ -335,7 +480,11 @@ private fun DpCalibrationSlider(
     } else {
         valueRange.start
     }
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer { alpha = rowAlpha },
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -354,7 +503,16 @@ private fun DpCalibrationSlider(
         }
         Slider(
             value = clamped,
-            onValueChange = { onValueChange(it.roundToInt().toFloat()) },
+            onValueChange = { raw ->
+                onDragStart()
+                if (raw.isFinite()) {
+                    val snapped = raw.roundToInt().toFloat()
+                    if (snapped != clamped) {
+                        onValueChange(snapped)
+                    }
+                }
+            },
+            onValueChangeFinished = onDragFinish,
             valueRange = valueRange,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -366,6 +524,10 @@ private fun ScreenshotOverlayControls(
     hasScreenshot: Boolean,
     opacity: Float,
     isBusy: Boolean,
+    nonActiveAlpha: Float,
+    opacityRowAlpha: Float,
+    onOpacityDragStart: () -> Unit,
+    onOpacityDragFinish: () -> Unit,
     onImportScreenshot: () -> Unit,
     onRemoveScreenshot: () -> Unit,
     onSetOverlayOpacity: (Float) -> Unit,
@@ -375,99 +537,123 @@ private fun ScreenshotOverlayControls(
     } else {
         0.45f
     }
+    val currentPercent = (clampedOpacity * 100f).roundToInt()
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = stringResource(R.string.calibration_screenshot_section),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = nonActiveAlpha },
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilledTonalButton(
-                onClick = onImportScreenshot,
-                enabled = !isBusy,
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.AddPhotoAlternate,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(
-                        if (hasScreenshot) {
-                            R.string.calibration_replace_screenshot
-                        } else {
-                            R.string.calibration_import_screenshot
-                        },
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                text = stringResource(R.string.calibration_screenshot_section),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
-            if (hasScreenshot) {
-                OutlinedButton(
-                    onClick = onRemoveScreenshot,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilledTonalButton(
+                    onClick = onImportScreenshot,
                     enabled = !isBusy,
+                    modifier = Modifier.weight(1f),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
+                        imageVector = Icons.Rounded.AddPhotoAlternate,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = stringResource(R.string.calibration_remove_screenshot),
+                        text = stringResource(
+                            if (hasScreenshot) {
+                                R.string.calibration_replace_screenshot
+                            } else {
+                                R.string.calibration_import_screenshot
+                            },
+                        ),
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                }
+
+                if (hasScreenshot) {
+                    OutlinedButton(
+                        onClick = onRemoveScreenshot,
+                        enabled = !isBusy,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.calibration_remove_screenshot),
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(2.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = opacityRowAlpha },
         ) {
-            Text(
-                text = stringResource(R.string.calibration_overlay_opacity),
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (hasScreenshot) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.calibration_overlay_opacity),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (hasScreenshot) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                    },
+                )
+                Text(
+                    text = stringResource(
+                        R.string.calibration_percent_value,
+                        currentPercent,
+                    ),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (hasScreenshot) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                    },
+                )
+            }
+            Slider(
+                value = clampedOpacity,
+                onValueChange = { raw ->
+                    onOpacityDragStart()
+                    if (raw.isFinite()) {
+                        val snappedPercent = (raw * 100f).roundToInt()
+                        if (snappedPercent != currentPercent) {
+                            onSetOverlayOpacity(snappedPercent / 100f)
+                        }
+                    }
                 },
-            )
-            Text(
-                text = stringResource(
-                    R.string.calibration_percent_value,
-                    (clampedOpacity * 100f).roundToInt(),
-                ),
-                style = MaterialTheme.typography.labelLarge,
-                color = if (hasScreenshot) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                },
+                onValueChangeFinished = onOpacityDragFinish,
+                valueRange = MIN_OVERLAY_OPACITY..MAX_OVERLAY_OPACITY,
+                enabled = hasScreenshot && !isBusy,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
-        Slider(
-            value = clampedOpacity,
-            onValueChange = onSetOverlayOpacity,
-            valueRange = MIN_OVERLAY_OPACITY..MAX_OVERLAY_OPACITY,
-            enabled = hasScreenshot && !isBusy,
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }

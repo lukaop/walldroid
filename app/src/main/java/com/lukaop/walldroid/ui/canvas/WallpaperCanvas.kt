@@ -3,6 +3,7 @@ package com.lukaop.walldroid.ui.canvas
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateCentroidSize
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
@@ -15,6 +16,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -40,7 +42,7 @@ fun WallpaperCanvas(
     slot: EditorSlotState,
     metrics: DeviceMetrics,
     safeArea: RectBounds,
-    onTransformGesture: (zoomDelta: Float, panX: Float, panY: Float) -> Unit,
+    onTransformGesture: (zoomDelta: Float, panX: Float, panY: Float, focalX: Float?, focalY: Float?) -> Unit,
     onDoubleTap: () -> Unit,
     onSingleTap: () -> Unit,
     onGestureActiveChanged: (Boolean) -> Unit,
@@ -117,10 +119,28 @@ fun WallpaperCanvas(
                                             val scaleX = size.width.toFloat() / latestMetrics.widthPx.toFloat()
                                             val scaleY = size.height.toFloat() / latestMetrics.heightPx.toFloat()
                                             if (scaleX > 0f && scaleY > 0f) {
+                                                val centroid = if (validZoom != 1f) {
+                                                    val prev = event.calculateCentroid(useCurrent = false)
+                                                    if (prev.isSpecified) prev else event.calculateCentroid(useCurrent = true)
+                                                } else {
+                                                    Offset.Unspecified
+                                                }
+                                                val focalX = if (centroid.isSpecified && centroid.x.isFinite()) {
+                                                    centroid.x / scaleX
+                                                } else {
+                                                    null
+                                                }
+                                                val focalY = if (centroid.isSpecified && centroid.y.isFinite()) {
+                                                    centroid.y / scaleY
+                                                } else {
+                                                    null
+                                                }
                                                 currentOnTransformGesture(
                                                     validZoom,
                                                     validPanX / scaleX,
                                                     validPanY / scaleY,
+                                                    focalX,
+                                                    focalY,
                                                 )
                                             }
                                         }

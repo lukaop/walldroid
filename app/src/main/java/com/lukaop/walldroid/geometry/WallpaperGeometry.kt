@@ -164,12 +164,7 @@ object WallpaperGeometry {
         safeArea: RectBounds,
         mode: FramingMode,
     ): TransformState {
-        val minScale = when (mode) {
-            FramingMode.FILL_SCREEN -> MIN_FILL_SCALE
-            FramingMode.FIT_SCREEN, FramingMode.FIT_SAFE_AREA -> MIN_FIT_SCALE
-        }
-        val rawScale = if (transform.scale.isFinite()) transform.scale else 1f
-        val clampedScale = rawScale.coerceIn(minScale, MAX_SCALE)
+        val clampedScale = clampScale(transform.scale, mode)
 
         if (!hasValidDimensions(source, metrics)) {
             return TransformState(scale = clampedScale, offsetX = 0f, offsetY = 0f)
@@ -223,25 +218,48 @@ object WallpaperGeometry {
         metrics: DeviceMetrics,
         safeArea: RectBounds,
         mode: FramingMode,
+        focalX: Float? = null,
+        focalY: Float? = null,
     ): TransformState {
-        val safeScale = if (current.scale.isFinite()) current.scale else 1f
+        val safeScale = clampScale(current.scale, mode)
         val safeOffsetX = if (current.offsetX.isFinite()) current.offsetX else 0f
         val safeOffsetY = if (current.offsetY.isFinite()) current.offsetY else 0f
         val safeZoom = if (zoomDelta.isFinite() && zoomDelta > 0f) zoomDelta else 1f
         val safePanX = if (panDeltaX.isFinite()) panDeltaX else 0f
         val safePanY = if (panDeltaY.isFinite()) panDeltaY else 0f
 
+        val nextScale = clampScale(safeScale * safeZoom, mode)
+        val effectiveZoom = nextScale / safeScale
+
+        val refRect = referenceRect(metrics, safeArea, mode)
+        val safeFocalX = focalX?.takeIf { it.isFinite() } ?: refRect.centerX
+        val safeFocalY = focalY?.takeIf { it.isFinite() } ?: refRect.centerY
+        val focalRelX = safeFocalX - refRect.centerX
+        val focalRelY = safeFocalY - refRect.centerY
+
+        val rawOffsetX = (safeOffsetX - focalRelX) * effectiveZoom + focalRelX + safePanX
+        val rawOffsetY = (safeOffsetY - focalRelY) * effectiveZoom + focalRelY + safePanY
+
         return clampTransform(
             transform = TransformState(
-                scale = safeScale * safeZoom,
-                offsetX = safeOffsetX + safePanX,
-                offsetY = safeOffsetY + safePanY,
+                scale = nextScale,
+                offsetX = rawOffsetX,
+                offsetY = rawOffsetY,
             ),
             source = source,
             metrics = metrics,
             safeArea = safeArea,
             mode = mode,
         )
+    }
+
+    private fun clampScale(scale: Float, mode: FramingMode): Float {
+        val minScale = when (mode) {
+            FramingMode.FILL_SCREEN -> MIN_FILL_SCALE
+            FramingMode.FIT_SCREEN, FramingMode.FIT_SAFE_AREA -> MIN_FIT_SCALE
+        }
+        val rawScale = if (scale.isFinite()) scale else 1f
+        return rawScale.coerceIn(minScale, MAX_SCALE)
     }
 
     fun computeDrawRect(

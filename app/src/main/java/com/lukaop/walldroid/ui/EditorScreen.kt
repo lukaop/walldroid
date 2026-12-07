@@ -11,6 +11,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -107,9 +109,9 @@ fun EditorScreen(
     onCycleOverlayMode: () -> Unit,
     onPickWallpaper: () -> Unit,
     onSetFramingMode: (FramingMode) -> Unit,
-    onTransformGesture: (zoomDelta: Float, panX: Float, panY: Float) -> Unit,
+    onTransformGesture: (zoomDelta: Float, panX: Float, panY: Float, focalX: Float?, focalY: Float?) -> Unit,
     onDoubleTapReset: () -> Unit,
-    onSetBackgroundStyle: (BackgroundStyle) -> Unit,
+    onSetBackgroundStyle: (BackgroundStyle, Boolean) -> Unit,
     onUpdateCalibration: ((CalibrationConfig) -> CalibrationConfig) -> Unit,
     onResetCalibration: () -> Unit,
     onImportOverlayScreenshot: (ScreenTarget) -> Unit,
@@ -141,6 +143,7 @@ fun EditorScreen(
             isHudVisible = true
         } else {
             showFramingRow = false
+            isGesturing = false
         }
     }
 
@@ -203,8 +206,8 @@ fun EditorScreen(
                 }
             },
             onGestureActiveChanged = { gesturing ->
-                isGesturing = gesturing
-                if (gesturing) {
+                isGesturing = gesturing && hasDisplayedImage
+                if (gesturing && hasDisplayedImage) {
                     showFramingRow = false
                 }
             },
@@ -430,6 +433,7 @@ fun EditorScreen(
         ActiveSheet.BACKGROUND -> {
             BackgroundSheet(
                 currentStyle = displayedSlot.background,
+                isAutoSolidColor = displayedSlot.isAutoSolidColor,
                 dominantColor = displayedSlot.dominantColor,
                 framingMode = displayedSlot.mode,
                 onSelectBackground = onSetBackgroundStyle,
@@ -555,17 +559,21 @@ private fun TopFloatingPill(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            modifier = Modifier
+                .widthIn(max = 420.dp)
+                .padding(horizontal = 6.dp, vertical = 4.dp),
         ) {
             TabPillChip(
                 label = stringResource(R.string.tab_home),
                 selected = activeTab == ScreenTarget.HOME,
                 onClick = { onSelectTab(ScreenTarget.HOME) },
+                modifier = Modifier.weight(1f, fill = false),
             )
             TabPillChip(
                 label = stringResource(R.string.tab_lock),
                 selected = activeTab == ScreenTarget.LOCK,
                 onClick = { onSelectTab(ScreenTarget.LOCK) },
+                modifier = Modifier.weight(1f, fill = false),
             )
 
             Box(
@@ -631,6 +639,7 @@ private fun TabPillChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val containerColor = if (selected) {
         MaterialTheme.colorScheme.primaryContainer
@@ -645,7 +654,7 @@ private fun TabPillChip(
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(containerColor)
             .semantics { this.selected = selected }
@@ -725,7 +734,9 @@ private fun FramingModeRow(
         Row(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 6.dp, vertical = 4.dp),
         ) {
             FramingChip(
                 label = stringResource(R.string.framing_fill_screen),

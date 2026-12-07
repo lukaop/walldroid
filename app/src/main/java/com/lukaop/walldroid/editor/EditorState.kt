@@ -40,6 +40,7 @@ data class EditorSlotState(
     val mode: FramingMode = FramingMode.FILL_SCREEN,
     val transform: TransformState = TransformState(),
     val background: BackgroundStyle = BackgroundStyle.Blur(0.5f),
+    val isAutoSolidColor: Boolean = false,
 )
 
 data class EditorUiState(

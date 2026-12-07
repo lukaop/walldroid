@@ -150,10 +150,8 @@ class AndroidImageCodec(
             val uri = parseValidUri(uriString)
             val safeReqW = reqWidth.coerceIn(1, ExportNaming.MAX_DECODE_EDGE_PX)
             val safeReqH = reqHeight.coerceIn(1, ExportNaming.MAX_DECODE_EDGE_PX)
-            val metadata = readImageMetadata(uri)
             decodeUprightBitmap(
                 uri = uri,
-                metadata = metadata,
                 targetSizeProvider = { _, _ -> safeReqW to safeReqH },
             ).bitmap
         }
@@ -280,10 +278,8 @@ class AndroidImageCodec(
     )
 
     private fun decodeCappedBitmap(uri: Uri, maxEdgePx: Int): DecodedBitmapInfo {
-        val metadata = readImageMetadata(uri)
         val decoded = decodeUprightBitmap(
             uri = uri,
-            metadata = metadata,
             targetSizeProvider = { srcW, srcH ->
                 PixelEffects.computeScaledDimensions(srcW, srcH, maxEdgePx)
             },
@@ -341,10 +337,7 @@ class AndroidImageCodec(
         val rawW = boundsOptions.outWidth
         val rawH = boundsOptions.outHeight
         if (rawW <= 0 || rawH <= 0) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-                throw IOException("Unable to decode image bounds for URI: $uri")
-            }
-            return ImageMetadata(uprightWidth = 0, uprightHeight = 0, exifOrientation = exifOrientation)
+            throw IOException("Unable to decode image bounds for URI: $uri")
         }
 
         val (uprightW, uprightH) = computeUprightDimensions(rawW, rawH, exifOrientation)
@@ -357,25 +350,32 @@ class AndroidImageCodec(
 
     private fun decodeUprightBitmap(
         uri: Uri,
-        metadata: ImageMetadata,
         targetSizeProvider: (srcWidth: Int, srcHeight: Int) -> Pair<Int, Int>,
     ): DecodedBitmapInfo {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val source = ImageDecoder.createSource(context.contentResolver, uri)
-            var resolvedWidth = metadata.uprightWidth
-            var resolvedHeight = metadata.uprightHeight
+            var resolvedWidth = 0
+            var resolvedHeight = 0
             val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                val uprightW = info.size.width.takeIf { it > 0 } ?: metadata.uprightWidth
-                val uprightH = info.size.height.takeIf { it > 0 } ?: metadata.uprightHeight
-                resolvedWidth = uprightW
-                resolvedHeight = uprightH
-                val (reqW, reqH) = targetSizeProvider(uprightW, uprightH)
-                val sampleSize = computeSafeSampleSize(uprightW, uprightH, reqW, reqH)
-                decoder.setTargetSampleSize(sampleSize)
+                val uprightW = info.size.width
+                val uprightH = info.size.height
+                if (uprightW > 0 && uprightH > 0) {
+                    resolvedWidth = uprightW
+                    resolvedHeight = uprightH
+                    val (reqW, reqH) = targetSizeProvider(uprightW, uprightH)
+                    val sampleSize = computeSafeSampleSize(uprightW, uprightH, reqW, reqH)
+                    decoder.setTargetSampleSize(sampleSize)
+                }
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
             val finalW = resolvedWidth.takeIf { it > 0 } ?: bitmap.width
             val finalH = resolvedHeight.takeIf { it > 0 } ?: bitmap.height
+            if (finalW <= 0 || finalH <= 0) {
+                if (!bitmap.isRecycled) {
+                    bitmap.recycle()
+                }
+                throw IOException("Invalid image dimensions for URI: $uri")
+            }
             return DecodedBitmapInfo(
                 bitmap = bitmap,
                 sourceWidth = finalW,
@@ -383,6 +383,7 @@ class AndroidImageCodec(
             )
         }
 
+        val metadata = readImageMetadata(uri)
         if (metadata.uprightWidth <= 0 || metadata.uprightHeight <= 0) {
             throw IOException("Invalid image dimensions for URI: $uri")
         }

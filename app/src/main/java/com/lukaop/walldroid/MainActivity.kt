@@ -167,9 +167,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun installDeviceMetricsListener() {
-        ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { _, insets ->
+        ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { view, insets ->
             updateDeviceMetricsFromInsets(insets)
-            insets
+            ViewCompat.onApplyWindowInsets(view, insets)
         }
         ViewCompat.getRootWindowInsets(window.decorView)?.let(::updateDeviceMetricsFromInsets)
     }

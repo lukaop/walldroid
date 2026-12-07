@@ -465,6 +465,89 @@ class EditorViewModelTest {
         assertNull(viewModel.uiState.value.lockSlot.uriString)
     }
 
+    @Test
+    fun solidAutoRefreshesDominantColorOnNewPhotoWhileManualSolidPersists() = runTest(testDispatcher) {
+        val photoAColor = 0xFFAA2233.toInt()
+        val photoBColor = 0xFF44BB66.toInt()
+        val photoCColor = 0xFF99CC11.toInt()
+        val manualBlack = 0xFF000000.toInt()
+
+        codec.previewResults["uri://photo-a"] = Result.success(
+            DecodedPreview(
+                bitmap = null,
+                sourceWidth = 2000,
+                sourceHeight = 1500,
+                dominantColor = photoAColor,
+                blurBaseBitmap = null,
+            ),
+        )
+        codec.previewResults["uri://photo-b"] = Result.success(
+            DecodedPreview(
+                bitmap = null,
+                sourceWidth = 2000,
+                sourceHeight = 1500,
+                dominantColor = photoBColor,
+                blurBaseBitmap = null,
+            ),
+        )
+        codec.previewResults["uri://photo-c"] = Result.success(
+            DecodedPreview(
+                bitmap = null,
+                sourceWidth = 2000,
+                sourceHeight = 1500,
+                dominantColor = photoCColor,
+                blurBaseBitmap = null,
+            ),
+        )
+
+        viewModel.loadImage("uri://photo-a")
+        advanceUntilIdle()
+        viewModel.setBackgroundStyle(BackgroundStyle.Solid(photoAColor), isAutoSolid = true)
+
+        assertEquals(BackgroundStyle.Solid(photoAColor), viewModel.uiState.value.homeSlot.background)
+        assertTrue(viewModel.uiState.value.homeSlot.isAutoSolidColor)
+
+        // Loading Photo B while Solid Auto is active refreshes to Photo B's dominant color
+        viewModel.loadImage("uri://photo-b")
+        advanceUntilIdle()
+        assertEquals(photoBColor, viewModel.uiState.value.homeSlot.dominantColor)
+        assertEquals(BackgroundStyle.Solid(photoBColor), viewModel.uiState.value.homeSlot.background)
+        assertTrue(viewModel.uiState.value.homeSlot.isAutoSolidColor)
+
+        // Selecting a manual solid color disables auto-refresh on subsequent loads
+        viewModel.setBackgroundStyle(BackgroundStyle.Solid(manualBlack))
+        assertEquals(BackgroundStyle.Solid(manualBlack), viewModel.uiState.value.homeSlot.background)
+        assertFalse(viewModel.uiState.value.homeSlot.isAutoSolidColor)
+
+        viewModel.loadImage("uri://photo-c")
+        advanceUntilIdle()
+        assertEquals(photoCColor, viewModel.uiState.value.homeSlot.dominantColor)
+        assertEquals(BackgroundStyle.Solid(manualBlack), viewModel.uiState.value.homeSlot.background)
+        assertFalse(viewModel.uiState.value.homeSlot.isAutoSolidColor)
+    }
+
+    @Test
+    fun onGestureTransformForwardsFocalPointToGeometry() = runTest(testDispatcher) {
+        viewModel.loadImage("uri://focal-test")
+        advanceUntilIdle()
+        viewModel.setFramingMode(FramingMode.FIT_SCREEN)
+        viewModel.onGestureTransform(zoomDelta = 2.0f, panDeltaX = 0f, panDeltaY = 0f, focalX = 240f, focalY = 620f)
+
+        val expected = WallpaperGeometry.applyGesture(
+            current = TransformState(),
+            zoomDelta = 2.0f,
+            panDeltaX = 0f,
+            panDeltaY = 0f,
+            source = viewModel.uiState.value.homeSlot.sourceSize!!,
+            metrics = testMetrics,
+            safeArea = viewModel.uiState.value.effectiveSafeArea,
+            mode = FramingMode.FIT_SCREEN,
+            focalX = 240f,
+            focalY = 620f,
+        )
+        assertEquals(expected, viewModel.uiState.value.homeSlot.transform)
+    }
+
     private class CloseTrackingOutputStream : OutputStream() {
         private val delegate = ByteArrayOutputStream()
         var closed: Boolean = false

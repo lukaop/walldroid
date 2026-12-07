@@ -94,9 +94,10 @@ private val SOLID_PRESETS = listOf(
 @Composable
 fun BackgroundSheet(
     currentStyle: BackgroundStyle,
+    isAutoSolidColor: Boolean,
     dominantColor: Int,
     framingMode: FramingMode,
-    onSelectBackground: (BackgroundStyle) -> Unit,
+    onSelectBackground: (BackgroundStyle, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -112,15 +113,21 @@ fun BackgroundSheet(
     }
     var preferAutoSwatch by remember(dominantColor) {
         mutableStateOf(
-            (currentStyle as? BackgroundStyle.Solid)?.argbColor == dominantColor ||
-                currentStyle !is BackgroundStyle.Solid,
+            if (currentStyle is BackgroundStyle.Solid) {
+                isAutoSolidColor
+            } else {
+                true
+            },
         )
     }
 
-    LaunchedEffect(currentStyle) {
+    LaunchedEffect(currentStyle, isAutoSolidColor) {
         when (currentStyle) {
             is BackgroundStyle.Blur -> lastBlurIntensity = currentStyle.intensity
-            is BackgroundStyle.Solid -> lastSolidColor = currentStyle.argbColor
+            is BackgroundStyle.Solid -> {
+                lastSolidColor = currentStyle.argbColor
+                preferAutoSwatch = isAutoSolidColor
+            }
         }
     }
 
@@ -162,7 +169,7 @@ fun BackgroundSheet(
                 SegmentedButton(
                     selected = isBlurSelected,
                     onClick = {
-                        onSelectBackground(BackgroundStyle.Blur(lastBlurIntensity))
+                        onSelectBackground(BackgroundStyle.Blur(lastBlurIntensity), false)
                     },
                     shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                 ) {
@@ -175,7 +182,8 @@ fun BackgroundSheet(
                 SegmentedButton(
                     selected = !isBlurSelected,
                     onClick = {
-                        onSelectBackground(BackgroundStyle.Solid(lastSolidColor))
+                        val solidColor = if (preferAutoSwatch) dominantColor else lastSolidColor
+                        onSelectBackground(BackgroundStyle.Solid(solidColor), preferAutoSwatch)
                     },
                     shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                 ) {
@@ -217,7 +225,7 @@ fun BackgroundSheet(
                         value = clampedIntensity,
                         onValueChange = { intensity ->
                             lastBlurIntensity = intensity
-                            onSelectBackground(BackgroundStyle.Blur(intensity))
+                            onSelectBackground(BackgroundStyle.Blur(intensity), false)
                         },
                         valueRange = MIN_BLUR_INTENSITY..MAX_BLUR_INTENSITY,
                         modifier = Modifier.fillMaxWidth(),
@@ -225,8 +233,8 @@ fun BackgroundSheet(
                 }
             } else {
                 val activeColor = (currentStyle as? BackgroundStyle.Solid)?.argbColor ?: dominantColor
-                val autoMatches = activeColor == dominantColor
-                val autoSelected = autoMatches && (preferAutoSwatch || SOLID_PRESETS.none { it.argb == activeColor })
+                val autoSelected = isAutoSolidColor ||
+                    (activeColor == dominantColor && SOLID_PRESETS.none { it.argb == activeColor })
 
                 Row(
                     modifier = Modifier
@@ -243,7 +251,7 @@ fun BackgroundSheet(
                         onClick = {
                             preferAutoSwatch = true
                             lastSolidColor = dominantColor
-                            onSelectBackground(BackgroundStyle.Solid(dominantColor))
+                            onSelectBackground(BackgroundStyle.Solid(dominantColor), true)
                         },
                     )
 
@@ -257,7 +265,7 @@ fun BackgroundSheet(
                             onClick = {
                                 preferAutoSwatch = false
                                 lastSolidColor = preset.argb
-                                onSelectBackground(BackgroundStyle.Solid(preset.argb))
+                                onSelectBackground(BackgroundStyle.Solid(preset.argb), false)
                             },
                         )
                     }

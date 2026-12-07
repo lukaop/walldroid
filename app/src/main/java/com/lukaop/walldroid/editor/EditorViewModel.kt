@@ -19,6 +19,7 @@ import com.lukaop.walldroid.imaging.BackgroundStyle
 import com.lukaop.walldroid.imaging.ImageCodec
 import com.lukaop.walldroid.imaging.RenderRequest
 import com.lukaop.walldroid.imaging.WallpaperOutput
+import com.lukaop.walldroid.imaging.blurRadiusForIntensity
 import java.io.OutputStream
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicLong
@@ -247,8 +248,17 @@ class EditorViewModel(
 
             _uiState.update { state ->
                 val existingSlot = state.slotFor(targetSlot)
-                val finalBackground = existingSlot.background
-                val blurMatchesFinal = finalBackground is BackgroundStyle.Blur && finalBackground == currentBackground
+                val finalBackground = if (
+                    existingSlot.background is BackgroundStyle.Solid && existingSlot.isAutoSolidColor
+                ) {
+                    BackgroundStyle.Solid(decoded.dominantColor)
+                } else {
+                    existingSlot.background
+                }
+                val blurMatchesFinal = finalBackground is BackgroundStyle.Blur &&
+                    currentBackground is BackgroundStyle.Blur &&
+                    blurRadiusForIntensity(finalBackground.intensity) ==
+                    blurRadiusForIntensity(currentBackground.intensity)
                 discardUnusedBlur = !blurMatchesFinal
                 blurToRefresh = if (
                     finalBackground is BackgroundStyle.Blur &&
@@ -272,6 +282,7 @@ class EditorViewModel(
                     mode = existingSlot.mode,
                     transform = TransformState(),
                     background = finalBackground,
+                    isAutoSolidColor = finalBackground is BackgroundStyle.Solid && existingSlot.isAutoSolidColor,
                 )
                 state.withSlot(targetSlot, updatedSlot).copy(
                     launchedFromAttachData = state.launchedFromAttachData || fromAttachData,
@@ -304,7 +315,13 @@ class EditorViewModel(
         }
     }
 
-    fun onGestureTransform(zoomDelta: Float, panDeltaX: Float, panDeltaY: Float) {
+    fun onGestureTransform(
+        zoomDelta: Float,
+        panDeltaX: Float,
+        panDeltaY: Float,
+        focalX: Float? = null,
+        focalY: Float? = null,
+    ) {
         _uiState.update { state ->
             val targetSlot = state.activeSlotTarget()
             val slot = state.slotFor(targetSlot)
@@ -318,6 +335,8 @@ class EditorViewModel(
                 metrics = state.metrics,
                 safeArea = state.effectiveSafeArea,
                 mode = slot.mode,
+                focalX = focalX,
+                focalY = focalY,
             )
             state.withSlot(targetSlot, slot.copy(transform = updatedTransform))
         }
@@ -331,7 +350,7 @@ class EditorViewModel(
         }
     }
 
-    fun setBackgroundStyle(style: BackgroundStyle) {
+    fun setBackgroundStyle(style: BackgroundStyle, isAutoSolid: Boolean = false) {
         val normalizedStyle = when (style) {
             is BackgroundStyle.Blur -> BackgroundStyle.Blur(sanitizeBlurIntensity(style.intensity))
             is BackgroundStyle.Solid -> style
@@ -345,20 +364,40 @@ class EditorViewModel(
             cancelBlurJob(targetSlot)
             _uiState.update { state ->
                 val slot = state.slotFor(targetSlot)
+                val resolvedStyle = if (isAutoSolid) {
+                    BackgroundStyle.Solid(slot.dominantColor)
+                } else {
+                    normalizedStyle
+                }
                 state.withSlot(
                     targetSlot,
-                    slot.copy(background = normalizedStyle, blurredBackgroundBitmap = null),
+                    slot.copy(
+                        background = resolvedStyle,
+                        isAutoSolidColor = isAutoSolid,
+                        blurredBackgroundBitmap = null,
+                    ),
                 )
             }
             return
         }
 
         val blurStyle = normalizedStyle as BackgroundStyle.Blur
-        val needsRegeneration = existingSlot.background != blurStyle || existingSlot.blurredBackgroundBitmap == null
+        val previousBlur = existingSlot.background as? BackgroundStyle.Blur
+        val sameBlurRadius = previousBlur != null &&
+            blurRadiusForIntensity(previousBlur.intensity) == blurRadiusForIntensity(blurStyle.intensity)
+        val hasBlurReadyOrInFlight = existingSlot.blurredBackgroundBitmap != null ||
+            blurJobChannel(targetSlot).isActive()
+        val needsRegeneration = !sameBlurRadius || !hasBlurReadyOrInFlight
 
         _uiState.update { state ->
             val slot = state.slotFor(targetSlot)
-            state.withSlot(targetSlot, slot.copy(background = blurStyle))
+            state.withSlot(
+                targetSlot,
+                slot.copy(
+                    background = blurStyle,
+                    isAutoSolidColor = false,
+                ),
+            )
         }
 
         if (!needsRegeneration) return
@@ -953,6 +992,8 @@ class EditorViewModel(
         fun nextGeneration(): Long = ++generation
 
         fun isCurrent(gen: Long): Boolean = generation == gen
+
+        fun isActive(): Boolean = job?.isActive == true
 
         fun replaceWith(newJob: Job) {
             val previous = job

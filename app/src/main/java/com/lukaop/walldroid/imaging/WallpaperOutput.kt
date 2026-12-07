@@ -101,7 +101,7 @@ class AndroidWallpaperOutput(
                     )
                 }
                 if (request.metrics.widthPx > 0 && request.metrics.heightPx > 0) {
-                    // Best-effort hint: SET_WALLPAPER_HINTS is intentionally omitted from the manifest.
+                    // Best-effort hint: keep runCatching because some OEM wallpaper services reject dimension hints.
                     runCatching {
                         wallpaperManager.suggestDesiredDimensions(
                             request.metrics.widthPx,
